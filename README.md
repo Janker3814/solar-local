@@ -1,14 +1,14 @@
 # RCT Monitor
 
-Android-App für eine RCT-Power-Anlage im Heimnetz. **Solaranlage** zeigt die aktuelle PV-Erzeugung, Netzbezug oder Einspeisung, den Nettoverbrauch im Haus und den Ladezustand der Batterie. Bewegte Punkte zeigen die Richtung aktiver Energieflüsse. Bei einem Verbindungsfehler bleiben die letzten lokal gespeicherten Werte sichtbar und die Animation pausiert.
+App für Android, Windows und Linux zur Überwachung einer RCT-Power- oder Huawei-Anlage im Heimnetz. **Solaranlage** zeigt die aktuelle PV-Erzeugung, Netzbezug oder Einspeisung, den Nettoverbrauch im Haus und den Ladezustand der Batterie. Bewegte Punkte zeigen die Richtung aktiver Energieflüsse. Bei einem Verbindungsfehler bleiben die letzten lokal gespeicherten Werte sichtbar und die Animation pausiert.
 
 ## Einrichten
 
-1. Das Android-Handy mit dem Heim-WLAN der Anlage verbinden.
-2. **Wechselrichter suchen** antippen und die eigene Anlage auswählen. Die Suche unterstützt private lokale IPv4-/24-Netze und lässt sich abbrechen.
+1. Handy oder PC mit dem Heimnetz der Anlage verbinden.
+2. **Wechselrichter suchen** antippen und die eigene Anlage auswählen. Die Suche prüft ein privates lokales IPv4-/24-Netz auf RCT Power, Huawei EMMA und Huawei SUN2000 an gängigen Modbus-Ports mit Standard-Geräteadressen. Die App übernimmt die erkannte Verbindungsart. Die Suche lässt sich abbrechen.
 3. Für die manuelle Einrichtung **IP-Adresse eingeben** antippen. Das beendet auch eine laufende Suche. Die lokale IPv4-Adresse steht in der Geräteübersicht des Routers. **Verbinden und speichern** übernimmt die Adresse nach einem erfolgreichen Abruf.
 
-Die App braucht weder Konto noch Internetzugang oder zusätzlichen Server. Bei einer neuen Geräteadresse sucht **Wechselrichter wiederfinden** nach der gespeicherten Seriennummer. Die App liest beim Öffnen und standardmäßig alle 30 Sekunden im Vordergrund. Das Intervall lässt sich in den Einstellungen ändern.
+Die App braucht weder Konto noch Internetzugang oder zusätzlichen Server. Bei einer neuen RCT-Geräteadresse sucht **Wechselrichter wiederfinden** nach der gespeicherten Seriennummer. Die App liest beim Öffnen und standardmäßig alle 30 Sekunden im Vordergrund. Die kleine Uhr am Energiefluss zeigt die verbleibende Zeit. Das Intervall lässt sich in den Einstellungen ändern.
 
 Unter **Verlauf** stehen lokal aufgezeichnete Werte auch offline bereit. Pro Gerät und Fünf-Minuten-Intervall bleibt der letzte erfolgreiche Abruf erhalten. Die Zeitreihe lässt sich als CSV exportieren. Die Einstellungen bieten eine wiederherstellbare Sicherung der Messwerte und Anzeigeoptionen. Der [Abruf früherer Werte aus dem Geräte-Logger](docs/historical-data.md) steht noch aus. **Demo ansehen** öffnet Beispieldaten ohne Verbindung zur Anlage.
 
@@ -21,6 +21,54 @@ flutter build apk --release
 ```
 
 Die APK unter `build/app/outputs/flutter-apk/app-release.apk` wird für die private Installation mit dem lokalen Debug-Schlüssel signiert.
+
+## Windows
+
+Das ZIP **Solaranlage-Windows-x64** aus einem erfolgreichen Lauf des GitHub-Actions-Workflows **Windows validation** vollständig entpacken und **Solaranlage.exe** öffnen. Über **Einstellungen** lässt sich eine Sicherung der Android-App auf dem PC einlesen. Falls der PC mehrere private Netzwerke meldet, die RCT-IP-Adresse manuell eingeben.
+
+Für einen lokalen Build unter Windows mit Flutter und Visual Studio mit **Desktopentwicklung mit C++** ausführen:
+
+```powershell
+flutter pub get --enforce-lockfile
+flutter build windows --release
+```
+
+Das Paket entsteht unter `build/windows/x64/runner/Release/`. EXE, DLLs und den Ordner `data` zusammen weitergeben. Bei fehlender C++-Laufzeit die [offizielle Microsoft Visual C++ Redistributable für x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) installieren.
+
+## Linux (CachyOS)
+
+Das x86-64-Paket vollständig entpacken und im entpackten Ordner `./solaranlage` starten. Die Ordner `lib` und `data` gehören zur App. Eine bestehende Android-Sicherung lässt sich über **Einstellungen** importieren.
+
+Mit installiertem Flutter, Clang, CMake, Ninja, pkg-config und GTK 3:
+
+```sh
+flutter build linux --release
+./build/linux/x64/release/bundle/solaranlage
+```
+
+In einer grafischen Linux-Sitzung prüft `python3 tool/linux_e2e.py` das kompilierte Programm mit einer lokalen EMMA-Simulation. Der Test legt ein temporäres Profil an, prüft die gespeicherten Anlagen-, Wechselrichter- und Wallboxwerte und wiederholt den Abruf nach einem Neustart. Python 3, `ip` und `dart` müssen verfügbar sein. `--app` akzeptiert auch das ausführbare Programm aus dem entpackten Paket.
+
+## Huawei und Wallbox (experimentell)
+
+Bei **Anlage einrichten** den Hersteller **Huawei SUN2000** wählen. Der lokale Modbus-TCP-Zugang muss freigegeben sein.
+
+- **Über Huawei EMMA** verwendet die lokale EMMA-IP und üblicherweise Port 502. Die App zeigt PV-Erzeugung, Hausverbrauch, Netz, Speicher, Tageswerte und die erkannten Wechselrichter für die Anlage. Eine über EMMA erreichbare Huawei SCharger erscheint automatisch mit Ladeleistung, Status und verfügbaren Phasenwerten.
+- **Direkt am Wechselrichter** verwendet die IP des Wechselrichters oder Dongles sowie Port und Geräteadresse. Netz und Haus können angezeigt werden, wenn der abgefragte Wechselrichter Zugriff auf einen aktiven Zähler meldet. Bei mehreren Geräten lässt sich je Wechselrichter ein Profil anlegen.
+- **Automatisch** behält die gewählte Geräteadresse und verwendet bei Erkennung einer EMMA deren Anlagenwerte. Bestehende Huawei-Profile bleiben nutzbar.
+
+Die Wallbox erscheint in der Übersicht beim Energiefluss. Ohne EMMA lässt sich nach einer kompatiblen **Huawei SCharger** mit aktivierter Northbound-Modbus-TCP-Schnittstelle suchen. Die Suche prüft plausible Messwerte, da diese Schnittstelle keine Modellkennung liefert. Eigene Ports und Geräteadressen lassen sich manuell eingeben. Bei angeschlossener EMMA zeigt die Phasenansicht Eingangs- und Ausgangsspannungen getrennt. Die animierte Anleitung ist in der Huawei-Einrichtung und in den Einstellungen verfügbar.
+
+Die Anbindung über EMMA-A02 wurde mit zwei SUN2000 und einer Huawei SCharger an echter Hardware bestätigt. Für die direkte Wallbox-Anbindung liegen synthetische Modbus-Tests vor. Die [Protokolldokumentation](docs/huawei-protocol.md) nennt Quellen, Register und Kompatibilitätsgrenzen.
+
+## Vorschau neben einer vorhandenen Installation
+
+Wenn die installierte APK mit einem anderen Schlüssel signiert ist, lehnt Android ein Update ab. Die bestehende App sollte dafür nicht deinstalliert werden. Eine separat installierbare Vorschau mit eigener App-ID und dem Namen **Solaranlage Preview** lässt sich so bauen:
+
+```sh
+ORG_GRADLE_PROJECT_rctPreviewInstall=true flutter build apk --release --target-platform android-arm64
+```
+
+Die Vorschau besitzt einen eigenen Datenspeicher. Eine in der bisherigen App exportierte Sicherung kann über ihre Einstellungen importiert werden. Normale Builds behalten die bisherige App-ID und den Namen Solaranlage.
 
 ## Android-Integrationstest
 

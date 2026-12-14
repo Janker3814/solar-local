@@ -9,6 +9,7 @@ import 'energy_archive.dart';
 import 'energy_reading.dart';
 import 'energy_series.dart';
 import 'home_button.dart';
+import 'live_details.dart';
 
 enum _Period { today, yesterday, week, month, year, all, custom }
 
@@ -49,25 +50,33 @@ class _HistoryPageState extends State<HistoryPage> {
   late Future<List<EnergySample>> _samples = _load();
   _Period _period = _Period.today;
   late EnergySeries _series = widget.initialSeries;
-  late Future<EnergySample?> _today = _loadToday();
+  late Future<EnergySample?> _latest = _loadLatest();
   bool get _battery => EnergySeries.batterySeries.contains(_series);
 
-  Future<EnergySample?> _loadToday() async {
+  DateTimeRange? get _visibleDay {
+    if (widget.archive == null ||
+        (_period != _Period.today && _period != _Period.yesterday)) {
+      return null;
+    }
+    final now = DateTime.now();
+    final day = now.day - (_period == _Period.yesterday ? 1 : 0);
+    return DateTimeRange(
+      start: DateTime(now.year, now.month, day),
+      end: DateTime(now.year, now.month, day + 1),
+    );
+  }
+
+  Future<EnergySample?> _loadLatest() async {
     final serial = _serial.isEmpty
         ? (await _devices).firstOrNull ?? ''
         : _serial;
     final archived = await widget.archive?.latest(serial);
     final current = widget.current;
-    final latest =
-        current != null &&
+    return current != null &&
             (widget.demoSamples != null || serial == current.energy.serial) &&
             (archived == null || current.time.isAfter(archived.time))
         ? current
         : archived;
-    return latest != null &&
-            DateUtils.isSameDay(latest.time.toLocal(), DateTime.now())
-        ? latest
-        : null;
   }
 
   Future<void> _refresh() async {
@@ -76,7 +85,7 @@ class _HistoryPageState extends State<HistoryPage> {
     setState(() {
       _selection = null;
       _samples = _load();
-      _today = _loadToday();
+      _latest = _loadLatest();
     });
     await _samples;
   }
@@ -173,11 +182,21 @@ class _HistoryPageState extends State<HistoryPage> {
               }),
             ),
             FutureBuilder<EnergySample?>(
-              future: _today,
-              builder: (context, snapshot) => _TodayOverview(
-                series: _series,
-                reading: snapshot.data?.energy,
-              ),
+              future: _latest,
+              builder: (context, snapshot) {
+                final sample = snapshot.data;
+                return _TodayOverview(
+                  series: _series,
+                  reading:
+                      sample != null &&
+                          DateUtils.isSameDay(
+                            sample.time.toLocal(),
+                            DateTime.now(),
+                          )
+                      ? sample.energy
+                      : null,
+                );
+              },
             ),
             if (widget.demoSamples == null)
               const AppText('Lokal aufgezeichnete Messwerte'),
@@ -200,7 +219,7 @@ class _HistoryPageState extends State<HistoryPage> {
                     _serial = serial!;
                     _selection = null;
                     _samples = _load();
-                    _today = _loadToday();
+                    _latest = _loadLatest();
                   }),
                 );
               },
@@ -235,9 +254,11 @@ class _HistoryPageState extends State<HistoryPage> {
                   return const LinearProgressIndicator();
                 }
                 final samples = snapshot.data!;
+                final day = _visibleDay;
                 if (_plotData?.samples != samples ||
-                    _plotData?.series != _series) {
-                  _plotData = _PlotData(samples, _series);
+                    _plotData?.series != _series ||
+                    _plotData?.day != day) {
+                  _plotData = _PlotData(samples, _series, day: day);
                 }
                 final plotData = _plotData!;
                 if (plotData.measured.isEmpty) {
@@ -294,9 +315,25 @@ class _HistoryPageState extends State<HistoryPage> {
                         }
                       },
                     ),
+                    if (day != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            for (final hourly in const [
+                              '00:00',
+                              '12:00',
+                              '24:00',
+                            ])
+                              Text(
+                                hourly,
+                                style: Theme.of(context).textTheme.labelSmall,
+                              ),
+                          ],
+                        ),
+                      ),
                     const SizedBox(height: 12),
-                    if (!_battery && _series != EnergySeries.solar)
-                      _DailyEnergy(reading: selected.energy),
                     if (widget.archive != null)
                       TextButton.icon(
                         icon: const Icon(Icons.download),
@@ -335,6 +372,18 @@ class _HistoryPageState extends State<HistoryPage> {
                       ),
                   ],
                 );
+              },
+            ),
+            FutureBuilder<EnergySample?>(
+              future: _latest,
+              builder: (context, snapshot) {
+                final sample = _selection ?? snapshot.data;
+                return sample == null
+                    ? const SizedBox.shrink()
+                    : LiveDetails(
+                        reading: sample.energy,
+                        measuredAt: sample.time,
+                      );
               },
             ),
           ],
@@ -471,50 +520,12 @@ class _TodayOverview extends StatelessWidget {
   }
 }
 
-class _DailyEnergy extends StatelessWidget {
-  const _DailyEnergy({required this.reading});
-
-  final EnergyReading reading;
-
-  @override
-  Widget build(BuildContext context) {
-    final values = {
-      for (final series in EnergySeries.dailySeries)
-        series: ?series.value(reading),
-    };
-    if (values.isEmpty) return const SizedBox.shrink();
-    final max = values.values.reduce(math.max);
-    return ExpansionTile(
-      tilePadding: EdgeInsets.zero,
-      title: const AppText('Weitere Messwerte'),
-      children: [
-        for (final series in EnergySeries.dailySeries)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: AppText(series.label),
-            subtitle: values[series] == null
-                ? const Text('—')
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${context.number(values[series]!, decimals: 2)} kWh',
-                      ),
-                      if (max > 0)
-                        LinearProgressIndicator(value: values[series]! / max),
-                    ],
-                  ),
-          ),
-      ],
-    );
-  }
-}
-
 class _PlotData {
-  _PlotData(this.samples, this.series);
+  _PlotData(this.samples, this.series, {this.day});
 
   final List<EnergySample> samples;
   final EnergySeries series;
+  final DateTimeRange? day;
   bool get isGrid =>
       series == EnergySeries.grid ||
       series == EnergySeries.gridImport ||
@@ -531,8 +542,9 @@ class _PlotData {
       if (measure(sample) case final value?) (sample: sample, value: value),
   ];
   late final scale = _PlotScale(
-    first: samples.first.time.millisecondsSinceEpoch,
-    span: samples.last.time.difference(samples.first.time).inMilliseconds,
+    first: (day?.start ?? samples.first.time).millisecondsSinceEpoch,
+    span: (day?.duration ?? samples.last.time.difference(samples.first.time))
+        .inMilliseconds,
     min: [
       if (isDirectional) 0.0,
       ...measured.map((point) => point.value),

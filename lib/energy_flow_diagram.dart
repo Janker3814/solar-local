@@ -5,12 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import 'ui_text.dart';
 
 import 'energy_reading.dart';
+import 'energy_palette.dart';
 import 'energy_series.dart';
 
-const _solarColor = Color(0xffffcd71);
-const _gridColor = Color(0xff83cfff);
-const _homeColor = Color(0xffc7b5ff);
-const _batteryColor = Color(0xff75e2ad);
 const _muted = Color(0xffb7cbc4);
 
 class EnergyFlowDiagram extends StatefulWidget {
@@ -19,11 +16,15 @@ class EnergyFlowDiagram extends StatefulWidget {
     required this.reading,
     required this.live,
     this.onSeries,
+    this.siteStyle = false,
+    this.wallbox,
   });
 
   final EnergyReading? reading;
   final bool live;
+  final bool siteStyle;
   final ValueChanged<EnergySeries>? onSeries;
+  final Widget? wallbox;
 
   @override
   State<EnergyFlowDiagram> createState() => _EnergyFlowDiagramState();
@@ -37,7 +38,7 @@ class _EnergyFlowDiagramState extends State<EnergyFlowDiagram>
   );
 
   bool? _towardCenter(double? watts, {required bool positiveTowardCenter}) {
-    if (!widget.live || watts == null || watts.round() == 0) return null;
+    if (watts == null || watts.round() == 0) return null;
     return (watts > 0) == positiveTowardCenter;
   }
 
@@ -76,6 +77,21 @@ class _EnergyFlowDiagramState extends State<EnergyFlowDiagram>
   @override
   Widget build(BuildContext context) {
     final reading = widget.reading;
+    final colors = Theme.of(context).colorScheme;
+    final lightSite =
+        widget.siteStyle && Theme.of(context).brightness == Brightness.light;
+    final solarColor = lightSite
+        ? EnergyAccent.solar.light
+        : EnergyAccent.solar.dark;
+    final gridColor = lightSite
+        ? EnergyAccent.grid.light
+        : EnergyAccent.grid.dark;
+    final homeColor = lightSite
+        ? EnergyAccent.home.light
+        : EnergyAccent.home.dark;
+    final batteryColor = lightSite
+        ? EnergyAccent.battery.light
+        : EnergyAccent.battery.dark;
     final solar = reading?.solarWatts;
     final grid = reading?.gridWatts;
     final home = reading?.homeWatts;
@@ -100,23 +116,27 @@ class _EnergyFlowDiagramState extends State<EnergyFlowDiagram>
         EnergySeries.solar,
         _power(context, solar),
         Icons.wb_sunny_outlined,
-        _solarColor,
+        solarColor,
       ),
       _NodeData(
         EnergySeries.grid,
         _power(context, grid),
         Icons.electrical_services_outlined,
-        _gridColor,
+        gridColor,
         detail: gridStatus,
       ),
       _NodeData(
         EnergySeries.home,
         _power(context, home),
         Icons.home_outlined,
-        _homeColor,
+        homeColor,
         detail: home == null
             ? null
-            : (home.round() < 0 ? 'Nettoüberschuss' : 'Nettoverbrauch'),
+            : (home.round() < 0
+                  ? 'Nettoüberschuss'
+                  : (reading?.details.containsKey('siteInverterWatts') ?? false)
+                  ? 'Verbrauch'
+                  : 'Nettoverbrauch'),
       ),
       _NodeData(
         EnergySeries.charge,
@@ -124,7 +144,7 @@ class _EnergyFlowDiagramState extends State<EnergyFlowDiagram>
         battery != null && battery.round() < 0
             ? Icons.battery_charging_full
             : Icons.battery_std_outlined,
-        _batteryColor,
+        batteryColor,
         detail: batteryStatus,
       ),
     ];
@@ -132,11 +152,15 @@ class _EnergyFlowDiagramState extends State<EnergyFlowDiagram>
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(26),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xff19382f), Color(0xff0d221f)],
-        ),
+        color: lightSite ? colors.surfaceContainerLow : null,
+        border: lightSite ? Border.all(color: colors.outlineVariant) : null,
+        gradient: lightSite
+            ? null
+            : const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xff19382f), Color(0xff0d221f)],
+              ),
       ),
       padding: const EdgeInsets.fromLTRB(12, 16, 12, 14),
       child: Column(
@@ -152,7 +176,7 @@ class _EnergyFlowDiagramState extends State<EnergyFlowDiagram>
                 useDetailRows ? 25.0 : 32.0,
                 width * .105,
               );
-              const gap = 26.0;
+              final gap = widget.siteStyle ? 23.0 : 26.0;
               final height = tileHeight * 3 + gap * 2;
               final center = Offset(width / 2, height / 2);
               final nodeCenters = [
@@ -166,28 +190,28 @@ class _EnergyFlowDiagramState extends State<EnergyFlowDiagram>
                   Offset(center.dx, tileHeight),
                   center - Offset(0, radius),
                   _towardCenter(solar, positiveTowardCenter: true),
-                  _solarColor,
+                  solarColor,
                   solar?.abs() ?? 0,
                 ),
                 _FlowLink(
                   Offset(tileWidth, center.dy),
                   center - Offset(radius, 0),
                   _towardCenter(grid, positiveTowardCenter: true),
-                  _gridColor,
+                  gridColor,
                   grid?.abs() ?? 0,
                 ),
                 _FlowLink(
                   Offset(width - tileWidth, center.dy),
                   center + Offset(radius, 0),
                   _towardCenter(home, positiveTowardCenter: false),
-                  _homeColor,
+                  homeColor,
                   home?.abs() ?? 0,
                 ),
                 _FlowLink(
                   Offset(center.dx, height - tileHeight),
                   center + Offset(0, radius),
                   _towardCenter(battery, positiveTowardCenter: true),
-                  _batteryColor,
+                  batteryColor,
                   battery?.abs() ?? 0,
                 ),
               ];
@@ -199,10 +223,13 @@ class _EnergyFlowDiagramState extends State<EnergyFlowDiagram>
                     Positioned.fill(
                       child: RepaintBoundary(
                         child: CustomPaint(
+                          key: const ValueKey('energy-flow-painter'),
                           painter: _FlowPainter(
                             links,
                             _motion,
                             _motion.isAnimating,
+                            live: widget.live,
+                            lightSite: lightSite,
                           ),
                         ),
                       ),
@@ -218,6 +245,7 @@ class _EnergyFlowDiagramState extends State<EnergyFlowDiagram>
                               ? const ValueKey('solar-energy')
                               : null,
                           data: nodes[index],
+                          lightSite: lightSite,
                           iconsOnly: useDetailRows,
                           onTap: _nodeAction(nodes[index]),
                         ),
@@ -227,31 +255,46 @@ class _EnergyFlowDiagramState extends State<EnergyFlowDiagram>
                       top: center.dy - radius,
                       width: radius * 2,
                       height: radius * 2,
-                      child: const DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: Color(0xff254c40),
-                          shape: BoxShape.circle,
-                          border: Border.fromBorderSide(
-                            BorderSide(color: Color(0xff4b816b)),
-                          ),
-                        ),
-                        child: Center(
-                          child: Padding(
-                            padding: EdgeInsets.all(9),
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: AppText(
-                                'RCT',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 1,
+                      child: widget.siteStyle
+                          ? DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: lightSite
+                                    ? colors.primaryContainer
+                                    : const Color(0xff254c40),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                Icons.hub_outlined,
+                                color: lightSite
+                                    ? colors.onPrimaryContainer
+                                    : Colors.white,
+                              ),
+                            )
+                          : const DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: Color(0xff254c40),
+                                shape: BoxShape.circle,
+                                border: Border.fromBorderSide(
+                                  BorderSide(color: Color(0xff4b816b)),
+                                ),
+                              ),
+                              child: Center(
+                                child: Padding(
+                                  padding: EdgeInsets.all(9),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: AppText(
+                                      'PV',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 1,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ),
-                      ),
                     ),
                   ],
                 ),
@@ -269,6 +312,7 @@ class _EnergyFlowDiagramState extends State<EnergyFlowDiagram>
                             ? const ValueKey('solar-energy')
                             : null,
                         data: node,
+                        lightSite: lightSite,
                         asRow: true,
                         onTap: _nodeAction(node),
                       ),
@@ -277,6 +321,10 @@ class _EnergyFlowDiagramState extends State<EnergyFlowDiagram>
               );
             },
           ),
+          if (widget.wallbox case final wallbox?) ...[
+            const SizedBox(height: 12),
+            wallbox,
+          ],
         ],
       ),
     );
@@ -319,16 +367,19 @@ class _EnergyNode extends StatelessWidget {
     required this.data,
     this.iconsOnly = false,
     this.asRow = false,
+    this.lightSite = false,
     this.onTap,
   });
 
   final _NodeData data;
   final bool iconsOnly;
   final bool asRow;
+  final bool lightSite;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final icon = Icon(data.icon, size: 19, color: data.accent);
     final labels = Column(
       mainAxisSize: MainAxisSize.min,
@@ -339,14 +390,18 @@ class _EnergyNode extends StatelessWidget {
         AppText(
           data.title,
           textAlign: asRow ? TextAlign.start : TextAlign.center,
-          style: const TextStyle(color: _muted, fontSize: 11, height: 1.15),
+          style: TextStyle(
+            color: lightSite ? colors.onSurfaceVariant : _muted,
+            fontSize: 11,
+            height: 1.15,
+          ),
         ),
         AppText(
           data.value,
           textAlign: asRow ? TextAlign.start : TextAlign.center,
           semanticsLabel: data.value == '—' ? 'Nicht verfügbar' : null,
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: data.accent,
             fontWeight: FontWeight.w700,
             fontSize: 15,
             height: 1.15,
@@ -362,7 +417,12 @@ class _EnergyNode extends StatelessWidget {
     );
     final tile = Container(
       decoration: BoxDecoration(
-        color: const Color(0xff1d3a33),
+        color: lightSite
+            ? Color.alphaBlend(
+                data.accent.withValues(alpha: .06),
+                colors.surface,
+              )
+            : const Color(0xff1d3a33),
         borderRadius: BorderRadius.circular(15),
         border: Border.all(color: data.accent.withValues(alpha: .32)),
       ),
@@ -409,15 +469,24 @@ class _FlowLink {
 }
 
 class _FlowPainter extends CustomPainter {
-  _FlowPainter(this.links, this.motion, this.animate) : super(repaint: motion);
+  _FlowPainter(
+    this.links,
+    this.motion,
+    this.animate, {
+    required this.live,
+    required this.lightSite,
+  }) : super(repaint: motion);
 
   final List<_FlowLink> links;
   final AnimationController motion;
   final bool animate;
+  final bool live;
+  final bool lightSite;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final grid = Paint()..color = const Color(0xff29473f);
+    final grid = Paint()
+      ..color = lightSite ? const Color(0xffe1e9e4) : const Color(0xff29473f);
     for (double y = 12; y < size.height; y += 14) {
       for (double x = 7; x < size.width; x += 14) {
         canvas.drawCircle(Offset(x, y), .65, grid);
@@ -435,8 +504,8 @@ class _FlowPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round
         ..strokeWidth = 2
         ..color = towardCenter == null
-            ? const Color(0xff55736a)
-            : link.color.withValues(alpha: .60);
+            ? (lightSite ? const Color(0xff9caea6) : const Color(0xff55736a))
+            : link.color.withValues(alpha: live ? .60 : .35);
       for (double offset = 2; offset < vector.distance - 2; offset += 9) {
         canvas.drawLine(
           start + unit * offset,
@@ -448,11 +517,15 @@ class _FlowPainter extends CustomPainter {
 
       final midpoint = start + vector * .5;
       final normal = Offset(-unit.dy, unit.dx);
-      final tip = midpoint + unit * 4;
-      final tail = midpoint - unit * 3;
-      line.color = link.color;
-      canvas.drawLine(tail + normal * 3.5, tip, line);
-      canvas.drawLine(tail - normal * 3.5, tip, line);
+      final arrowSize = math.min(6.0, vector.distance / 3);
+      final tip = midpoint + unit * arrowSize;
+      final tail = midpoint - unit * (arrowSize * .65);
+      final arrow = Paint()
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = 2.4
+        ..color = link.color.withValues(alpha: live ? 1 : .65);
+      canvas.drawLine(tail + normal * (arrowSize * .7), tip, arrow);
+      canvas.drawLine(tail - normal * (arrowSize * .7), tip, arrow);
       if (animate) {
         // Spacing keeps two or three pulses on each link. Elapsed time keeps
         // their speed independent of link length and spacing.

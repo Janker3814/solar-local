@@ -4,6 +4,9 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Opt-in side-by-side installation when an existing APK uses another key.
+val previewInstall = providers.gradleProperty("rctPreviewInstall").orNull == "true"
+
 android {
     namespace = "de.rctmonitor.rct_monitor"
     compileSdk = flutter.compileSdkVersion
@@ -15,7 +18,8 @@ android {
     }
 
     defaultConfig {
-        applicationId = "de.rctmonitor.rct_monitor"
+        applicationId = if (previewInstall) "de.rctmonitor.rct_monitor.preview" else "de.rctmonitor.rct_monitor"
+        manifestPlaceholders["applicationLabel"] = if (previewInstall) "Solaranlage Preview" else "Solaranlage"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -27,7 +31,7 @@ android {
         // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
         // flag during build.
         versionCode = flutter.versionCode
-        versionName = flutter.versionName
+        versionName = flutter.versionName + if (previewInstall) "-preview" else ""
     }
 
     buildTypes {

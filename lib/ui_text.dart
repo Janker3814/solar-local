@@ -68,6 +68,127 @@ class AppText extends StatelessWidget {
 }
 
 const _english = {
+  'Energiefluss': 'Energy flow',
+  'Bis zum nächsten Abruf': 'Until next refresh',
+  'Prüfe, ob du mit deinem WLAN zu Hause verbunden bist.':
+      'Check that you are connected to your home Wi-Fi.',
+  'Gerätekennung': 'Device ID',
+  'Eingang': 'Input',
+  'Ausgang': 'Output',
+  'Über Huawei EMMA verbunden': 'Connected via Huawei EMMA',
+  'Direkt verbunden': 'Directly connected',
+  'Wallbox suchen': 'Find EV charger',
+  'Mögliche Modbus-Wallbox': 'Possible Modbus EV charger',
+  'Keine Wallbox gefunden.': 'No EV charger found.',
+  'Für eine direkte Verbindung muss Modbus TCP an der Wallbox freigegeben sein.':
+      'Enable Modbus TCP on the EV charger to connect directly.',
+  'Geräte und Verbindungen': 'Devices and connections',
+  'Anzeige und Aktualisierung': 'Display and refresh',
+  'Verlauf und Sicherung': 'History and backup',
+  'Hilfe': 'Help',
+  'Verbindungsart': 'Connection type',
+  'Über Huawei EMMA': 'Via Huawei EMMA',
+  'Direkt am Wechselrichter': 'Direct to inverter',
+  'Automatisch': 'Automatic',
+  'Geben Sie die lokale IP des EMMA ein. Die App liest die gesamte Anlage über Modbus TCP.':
+      'Enter the local EMMA IP. The app reads the whole site via Modbus TCP.',
+  'Die IP-Adresse des EMMA steht in der Geräteliste Ihres Routers.':
+      'Find the EMMA IP address in your router’s device list.',
+  'Gesamte Anlage über Huawei EMMA': 'Whole site via Huawei EMMA',
+  'Huawei SCharger über EMMA': 'Huawei SCharger via EMMA',
+  'AC-Ertrag der Anlage heute': 'Site AC yield today',
+  'AC-Leistung der Anlage': 'Site AC power',
+  'Insgesamt geladen': 'Total energy charged',
+  'Wallbox-Temperatur': 'EV charger temperature',
+  'Bereit': 'Ready',
+  'Fahrzeug verbunden': 'Vehicle connected',
+  'Wartet auf Ladestart': 'Waiting to start charging',
+  'Ladevorgang beendet': 'Charging finished',
+  'Wallbox meldet eine Störung': 'EV charger reports a fault',
+  'Wallbox wird aktualisiert': 'EV charger updating',
+  'Ladevorgang startet': 'Charging starting',
+  'Verbrauch': 'Consumption',
+  'PV-Erzeugung gesamt': 'Total PV yield',
+  'Batterie geladen heute': 'Battery energy charged today',
+  'Batterie entladen heute': 'Battery energy discharged today',
+  'Installierte Speicherkapazität': 'Installed battery capacity',
+  'AC-Ertrag der Anlage gesamt': 'Total site AC yield',
+  'PV-Leistung des Wechselrichters': 'Inverter PV power',
+  'Batterieleistung des Wechselrichters': 'Inverter battery power',
+  'Ladezustand am Wechselrichter': 'Inverter battery state of charge',
+  'EMMA-Zählerstand Haus (kleiner als Tageswert)':
+      'EMMA household counter (lower than today’s reading)',
+  'Netzspannung': 'Grid voltage',
+  'Netzstrom': 'Grid current',
+  'Wechselrichter': 'Inverter',
+  'Huawei Schritt für Schritt': 'Huawei step-by-step guide',
+  'Huawei einrichten': 'Set up Huawei',
+  'Schritt': 'Step',
+  'Fertig': 'Done',
+  'Zurück': 'Back',
+  'Weiter': 'Next',
+  'Modbus in FusionSolar aktivieren': 'Enable Modbus in FusionSolar',
+  'Öffnen Sie als Installateur die Anlage und wählen Sie am SmartAssistant (EMMA) „Konfiguration → Modbus TCP“. Aktivieren Sie die Verbindung. Tragen Sie für den Zugriff von diesem Handy dessen WLAN-IP als Client-IP ein. Die App verwendet lokales Modbus TCP ohne TLS.':
+      'Open the plant as an installer and select Configuration → Modbus TCP for the SmartAssistant (EMMA). Enable the connection. Enter this phone’s Wi-Fi IP as the client IP to allow access from this phone. The app uses local Modbus TCP without TLS.',
+  'FusionSolar → EMMA → Modbus TCP': 'FusionSolar → EMMA → Modbus TCP',
+  'Adresse des EMMA finden': 'Find the EMMA address',
+  'Öffnen Sie die Geräteliste Ihres Routers und suchen Sie nach EMMA, SmartAssistant oder HEMS. Verwenden Sie die private IP-Adresse aus dieser Liste und verbinden Sie das Handy mit demselben Heimnetz.':
+      'Open your router’s device list and look for EMMA, SmartAssistant or HEMS. Use the private IP address from that list and connect the phone to the same home network.',
+  'EMMA-IP und Port 502': 'EMMA IP and port 502',
+  'Geräteadresse des Wechselrichters prüfen': 'Check the inverter unit ID',
+  'Wählen Sie in FusionSolar den gewünschten SUN2000 unter dem EMMA aus. Lesen Sie in seiner Konfiguration die Modbus-ID ab. Bei mehreren Wechselrichtern wählen Sie für Batteriewerte den Wechselrichter mit Speicher.':
+      'Choose the SUN2000 under the EMMA in FusionSolar and read its Modbus ID in Configuration. If you have multiple inverters, choose the one connected to the battery to see its readings.',
+  'SUN2000 → Konfiguration → Modbus-ID': 'SUN2000 → Configuration → Modbus ID',
+  'Verbindung in der App testen': 'Test the connection in the app',
+  'Wählen Sie in der App „Huawei SUN2000“. Geben Sie die IP des EMMA, Port 502 und die Modbus-ID des Wechselrichters ein. Tippen Sie auf „Verbinden und speichern“. Bei einem abgelehnten Port prüfen Sie die EMMA-Firmware und gegebenenfalls den kabelgebundenen Anschluss zum Router.':
+      'Choose Huawei SUN2000 in the app. Enter the EMMA IP, port 502 and the inverter’s Modbus ID. Tap Connect and save. If the port refuses the connection, check the EMMA firmware and, if applicable, the wired connection to the router.',
+  'Huawei SUN2000 → Verbinden und speichern':
+      'Huawei SUN2000 → Connect and save',
+  'Der Modbus-TCP-Port lehnt die Verbindung ab. Prüfen Sie in FusionSolar, ob Modbus TCP am Wechselrichter, Smart Dongle oder EMMA aktiviert ist.':
+      'The Modbus TCP port refused the connection. In FusionSolar, check that Modbus TCP is enabled on the inverter, Smart Dongle or EMMA.',
+  'Die Anlage sendet keine lesbaren Messwerte. Bitte prüfen Sie Hersteller, Geräteadresse und Verbindungseinstellungen.':
+      'The system is not sending readable measurements. Check the manufacturer, unit ID and connection settings.',
+  'Hersteller': 'Manufacturer',
+  'Port': 'Port',
+  'Modbus-Geräteadresse': 'Modbus unit ID',
+  'Port: 1–65535': 'Port: 1–65535',
+  'Geräteadresse: 0–247': 'Unit ID: 0–247',
+  'Geräteadresse: 0–247 oder 255': 'Unit ID: 0–247 or 255',
+  'Deine Energie': 'Your energy',
+  'Live': 'Live',
+  'Letzter Stand': 'Last reading',
+  'Solarleistung': 'Solar power',
+  'Energie vom eigenen Dach': 'Energy from your roof',
+  'Letzter bekannter Messwert': 'Last known reading',
+  'AC-Ertrag heute': 'AC yield today',
+  'Wallbox': 'EV charger',
+  'Wallbox verbinden': 'Connect EV charger',
+  'Wallbox aktualisieren': 'Refresh EV charger',
+  'Wallbox trennen': 'Disconnect EV charger',
+  'Wallbox konnte nicht entfernt werden.': 'Could not remove EV charger.',
+  'Dein Auto. Deine Energie.': 'Your car. Your energy.',
+  'Nicht verbunden': 'Not connected',
+  'Phasenwerte': 'Phase readings',
+  'Ladeleistung unbekannt': 'Charging power unknown',
+  'Keine Ladeleistung': 'No charging power',
+  'Ladevorgang aktiv': 'Charging',
+  'Ladeleistung und Phasenwerte direkt aus deiner Wallbox.':
+      'Charging power and phase readings directly from your EV charger.',
+  'Experimentelle Anbindung: noch nicht am Gerät bestätigt.':
+      'Experimental connection: not yet verified on hardware.',
+  'Experimentelle Anbindung: noch nicht am Gerät bestätigt. Die App liest ausschließlich Messwerte.':
+      'Experimental connection: not yet verified on hardware. The app only reads measurements.',
+  'Huawei benötigt eine freigegebene lokale Modbus-TCP-Verbindung. Port meist 502, bei direkter Verbindung auch 6607. Geräteadresse passend zur Anlage wählen.':
+      'Huawei requires an enabled local Modbus TCP connection. The port is usually 502, or 6607 for a direct connection. Choose the unit ID configured for your system.',
+  'Direkte Verbindung im Heimnetz. Modbus TCP muss an der Wallbox freigegeben sein. Die Anbindung über EMMA verwendet andere Register und wird hier nicht unterstützt.':
+      'Direct connection on your home network. Modbus TCP must be enabled on the charger. EMMA uses different registers and is not supported here.',
+  'Wallbox nicht lesbar. Prüfen Sie Heim-WLAN, IP-Adresse und die direkte Modbus-TCP-Freigabe an der Wallbox.':
+      'Cannot read the EV charger. Check your home Wi-Fi, IP address and the direct Modbus TCP interface on the charger.',
+  'Die gespeicherte Wallbox konnte nicht geladen werden.':
+      'Could not load the saved EV charger.',
+  'Messungen wiederhergestellt. Geräteprofile konnten nicht vollständig gespeichert werden.':
+      'Readings restored. Some device profiles could not be saved.',
+
   'Startseite': 'Home screen',
   'Mehr Werte': 'More readings',
   'Akku': 'Battery',

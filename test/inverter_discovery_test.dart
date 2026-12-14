@@ -33,11 +33,13 @@ void main() {
       'AKTIV',
       'IMPORTIERT',
     ]);
-    final preferences = await SharedPreferences.getInstance();
-    expect(preferences.getStringList('inverter'), [
-      '192.168.10.2',
+    // Profile migration must preserve both devices across app restarts.
+    final restored = Monitor((_) async => throw StateError('Unexpected read'));
+    addTearDown(restored.dispose);
+    await restored.restoreSetup();
+    expect(restored.serial, 'AKTIV');
+    expect(restored.profiles.map((profile) => profile.serial), [
       'AKTIV',
-      '192.168.10.3',
       'IMPORTIERT',
     ]);
   });
@@ -138,10 +140,14 @@ void main() {
       expect(readAddresses, ['192.168.10.3', '192.168.10.8']);
       expect(monitor.address, '192.168.10.8');
       expect(monitor.error, isNull);
-      expect(
-        (await SharedPreferences.getInstance()).getStringList('inverter'),
-        ['192.168.10.8', 'TEST-1'],
+      // Read through the public restore path, independent of storage format.
+      final restarted = Monitor(
+        (_) async => throw StateError('Unexpected read'),
       );
+      addTearDown(restarted.dispose);
+      await restarted.restoreSetup();
+      expect(restarted.address, '192.168.10.8');
+      expect(restarted.serial, 'TEST-1');
     },
   );
 }

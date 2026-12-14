@@ -5,6 +5,13 @@ import 'package:material_ui/material_ui.dart';
 import 'ui_text.dart';
 
 import 'app_settings.dart';
+import 'dashboard_widgets.dart';
+import 'inverter_connection.dart';
+import 'huawei_client.dart';
+import 'huawei_setup_guide.dart';
+import 'wallbox_client.dart';
+import 'wallbox_monitor.dart';
+import 'wallbox_page.dart';
 import 'demo_page.dart';
 import 'energy_archive.dart';
 import 'energy_flow_diagram.dart';
@@ -12,7 +19,6 @@ import 'energy_series.dart';
 import 'history_button.dart';
 import 'history_page.dart';
 import 'inverter_discovery.dart';
-import 'live_details.dart';
 import 'monitor.dart';
 import 'rct_client.dart';
 import 'settings_page.dart';
@@ -28,13 +34,19 @@ class RctMonitorApp extends StatelessWidget {
   const RctMonitorApp({
     super.key,
     this.read = readEnergyFlow,
-    this.discover = discoverInverters,
+    this.discover,
+    this.discoverEnergy,
+    this.huaweiRead = readHuaweiEnergyFlow,
+    this.wallboxRead = readHuaweiWallbox,
     this.archive,
     this.settings,
   });
 
   final InverterReader read;
-  final InverterDiscovery discover;
+  final InverterDiscovery? discover;
+  final EnergyInverterDiscovery? discoverEnergy;
+  final HuaweiReader huaweiRead;
+  final WallboxReader wallboxRead;
   final EnergyArchive? archive;
   final AppSettings? settings;
 
@@ -57,17 +69,53 @@ class RctMonitorApp extends StatelessWidget {
     locale: settings?.locale ?? const Locale('de'),
     supportedLocales: const [Locale('de'), Locale('en')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    theme: ThemeData(colorSchemeSeed: Colors.teal),
-    darkTheme: ThemeData(
-      colorSchemeSeed: Colors.teal,
-      brightness: Brightness.dark,
-    ),
+    theme: _theme(Brightness.light),
+    darkTheme: _theme(Brightness.dark),
     themeMode: settings?.theme ?? ThemeMode.system,
     home: _MonitorPage(
       read: read,
       discover: discover,
+      discoverEnergy: discoverEnergy,
+      huaweiRead: huaweiRead,
+      wallboxRead: wallboxRead,
       archive: archive,
       settings: settings,
+    ),
+  );
+}
+
+ThemeData _theme(Brightness brightness) {
+  final scheme = ColorScheme.fromSeed(
+    seedColor: const Color(0xff206653),
+    brightness: brightness,
+  );
+  return ThemeData(
+    colorScheme: scheme,
+    brightness: brightness,
+    scaffoldBackgroundColor: brightness == Brightness.light
+        ? const Color(0xfff6f8f5)
+        : const Color(0xff101916),
+    appBarTheme: const AppBarTheme(
+      centerTitle: false,
+      backgroundColor: Colors.transparent,
+      scrolledUnderElevation: 0,
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 52),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      ),
+    ),
+    cardTheme: CardThemeData(
+      elevation: 0,
+      color: scheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: .5)),
+      ),
     ),
   );
 }
@@ -76,12 +124,18 @@ class _MonitorPage extends StatefulWidget {
   const _MonitorPage({
     required this.read,
     required this.discover,
+    required this.discoverEnergy,
+    required this.huaweiRead,
+    required this.wallboxRead,
     this.archive,
     this.settings,
   });
 
   final InverterReader read;
-  final InverterDiscovery discover;
+  final InverterDiscovery? discover;
+  final EnergyInverterDiscovery? discoverEnergy;
+  final HuaweiReader huaweiRead;
+  final WallboxReader wallboxRead;
   final EnergyArchive? archive;
   final AppSettings? settings;
 
@@ -91,13 +145,23 @@ class _MonitorPage extends StatefulWidget {
 
 class _MonitorPageState extends State<_MonitorPage> {
   final _form = GlobalKey<FormState>();
+  final _wallboxDetails = GlobalKey();
+  final _secondsUntilRefresh = ValueNotifier<int?>(null);
   final _address = TextEditingController();
   final _scroll = ScrollController();
+  final _port = TextEditingController(text: '502');
+  final _unit = TextEditingController(text: '1');
+  late final _wallbox = WallboxMonitor(read: widget.wallboxRead);
+  InverterManufacturer _manufacturer = InverterManufacturer.rct;
+  HuaweiConnectionMode _huaweiMode = HuaweiConnectionMode.automatic;
   late final _monitor = Monitor(
     widget.read,
     discover: widget.discover,
+    discoverEnergy: widget.discoverEnergy,
+    huaweiRead: widget.huaweiRead,
     archive: widget.archive,
   );
+  late final _dashboard = Listenable.merge([_monitor, _wallbox]);
   late final AppLifecycleListener _lifecycle;
   Timer? _timer;
   bool _editing = false;
@@ -116,6 +180,7 @@ class _MonitorPageState extends State<_MonitorPage> {
           _startTimer();
         } else {
           _timer?.cancel();
+          _secondsUntilRefresh.value = null;
         }
       },
     );
@@ -124,7 +189,7 @@ class _MonitorPageState extends State<_MonitorPage> {
   }
 
   Future<void> _restore() async {
-    await _monitor.restoreSetup();
+    await Future.wait([_monitor.restoreSetup(), _wallbox.restore()]);
     if (!mounted) return;
     setState(() => _restoring = false);
     await _refresh();
@@ -155,10 +220,17 @@ class _MonitorPageState extends State<_MonitorPage> {
 
   void _startTimer() {
     _timer?.cancel();
-    _timer = Timer.periodic(
-      Duration(seconds: widget.settings?.interval ?? 30),
-      (_) => unawaited(_refresh()),
-    );
+    final interval = widget.settings?.interval ?? 30;
+    _secondsUntilRefresh.value = interval;
+    var lastCycle = 0;
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      final cycle = timer.tick ~/ interval;
+      _secondsUntilRefresh.value = interval - timer.tick % interval;
+      if (cycle > lastCycle) {
+        lastCycle = cycle;
+        unawaited(_refresh());
+      }
+    });
   }
 
   void _settingsChanged() {
@@ -166,7 +238,32 @@ class _MonitorPageState extends State<_MonitorPage> {
   }
 
   Future<void> _refresh() async {
-    if (!_editing) await _monitor.refresh();
+    if (_editing || _monitor.searching) return;
+    if (_timer?.isActive ?? false) _startTimer();
+    await Future.wait([_monitor.refresh(), _wallbox.refresh()]);
+  }
+
+  void _openWallbox() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => WallboxPage(
+        monitor: _wallbox,
+        viaEmma: _monitor.reading?.energy.details['wallboxPresent'] == 1,
+      ),
+    ),
+  );
+
+  void _showWallboxDetails() {
+    final connected =
+        _wallbox.connection != null ||
+        _monitor.reading?.energy.details['wallboxPresent'] == 1;
+    if (_wallboxDetails.currentContext case final details? when connected) {
+      final duration = MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 280);
+      unawaited(Scrollable.ensureVisible(details, duration: duration));
+    } else {
+      _openWallbox();
+    }
   }
 
   Future<void> _connect() async {
@@ -176,7 +273,19 @@ class _MonitorPageState extends State<_MonitorPage> {
       return;
     }
     FocusScope.of(context).unfocus();
-    if (await _monitor.connect(_address.text.trim()) && mounted) {
+    if (await _monitor.connect(
+          _address.text.trim(),
+          connection: _manufacturer == InverterManufacturer.huawei
+              ? InverterConnection.huawei(
+                  port: int.parse(_port.text),
+                  unitId: _huaweiMode == HuaweiConnectionMode.emma
+                      ? 0
+                      : int.parse(_unit.text),
+                  huaweiMode: _huaweiMode,
+                )
+              : const InverterConnection(),
+        ) &&
+        mounted) {
       _goHome();
     }
   }
@@ -190,6 +299,13 @@ class _MonitorPageState extends State<_MonitorPage> {
     if (_monitor.searching) await _monitor.cancelSearch();
     if (!mounted || _monitor.busy) return;
     _address.text = _monitor.address!;
+    _manufacturer = _monitor.connection.manufacturer;
+    _huaweiMode = _monitor.connection.huaweiMode;
+    _port.text = '${_monitor.connection.port}';
+    _unit.text =
+        _monitor.connection.isHuawei && _huaweiMode != HuaweiConnectionMode.emma
+        ? '${_monitor.connection.unitId}'
+        : '1';
     if (_scroll.hasClients) _scroll.jumpTo(0);
     setState(() {
       _editing = true;
@@ -208,7 +324,11 @@ class _MonitorPageState extends State<_MonitorPage> {
     widget.settings?.removeListener(_settingsChanged);
     _lifecycle.dispose();
     _timer?.cancel();
+    _secondsUntilRefresh.dispose();
     _address.dispose();
+    _port.dispose();
+    _unit.dispose();
+    _wallbox.dispose();
     _scroll.dispose();
     _monitor.dispose();
     super.dispose();
@@ -226,6 +346,11 @@ class _MonitorPageState extends State<_MonitorPage> {
         ),
         title: const AppText('Solaranlage'),
         actions: [
+          IconButton(
+            onPressed: _openWallbox,
+            tooltip: context.tr('Wallbox verbinden'),
+            icon: const Icon(Icons.ev_station_outlined),
+          ),
           if (widget.settings case final settings?)
             IconButton(
               tooltip: context.tr('Einstellungen'),
@@ -236,6 +361,7 @@ class _MonitorPageState extends State<_MonitorPage> {
                     settings: settings,
                     archive: widget.archive,
                     monitor: _monitor,
+                    wallbox: _wallbox,
                   ),
                 ),
               ),
@@ -249,26 +375,25 @@ class _MonitorPageState extends State<_MonitorPage> {
         child: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
+            constraints: const BoxConstraints(maxWidth: 620),
             child: ListenableBuilder(
-              listenable: _monitor,
+              listenable: _dashboard,
               builder: (context, _) {
                 if (_restoring) {
                   return const Center(child: CircularProgressIndicator());
                 }
-                final localizations = MaterialLocalizations.of(context);
                 final setup = _editing || _monitor.address == null;
                 final reading = _monitor.reading;
                 final busy = _monitor.busy || _monitor.searching;
                 final error = _monitor.error;
-                final current = reading != null && error == null && !busy;
+                final current = _monitor.live;
 
                 return RefreshIndicator(
                   onRefresh: _refresh,
                   child: SingleChildScrollView(
                     controller: _scroll,
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.all(24),
+                    padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -288,6 +413,105 @@ class _MonitorPageState extends State<_MonitorPage> {
                             icon: const Icon(Icons.search),
                             label: const AppText('Wechselrichter suchen'),
                           ),
+                          if (_monitor.searching)
+                            TextButton(
+                              onPressed: _monitor.cancelSearch,
+                              child: const AppText('Suche abbrechen'),
+                            ),
+                          for (final candidate in _monitor.candidates)
+                            Card(
+                              margin: const EdgeInsets.only(top: 6),
+                              child: ListTile(
+                                leading: const Icon(Icons.solar_power_outlined),
+                                title: Text(
+                                  _monitor.discoveredModel(candidate),
+                                ),
+                                subtitle: Text(candidate.address),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: _monitor.busy
+                                    ? null
+                                    : () => _connectCandidate(candidate),
+                              ),
+                            ),
+                          const SizedBox(height: 16),
+                          DropdownButtonFormField<InverterManufacturer>(
+                            isExpanded: true,
+                            initialValue: _manufacturer,
+                            decoration: InputDecoration(
+                              labelText: context.tr('Hersteller'),
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                value: InverterManufacturer.rct,
+                                child: Text('RCT Power'),
+                              ),
+                              DropdownMenuItem(
+                                value: InverterManufacturer.huawei,
+                                child: Text('Huawei SUN2000'),
+                              ),
+                            ],
+                            onChanged: busy
+                                ? null
+                                : (value) => setState(() {
+                                    _manufacturer = value!;
+                                    if (value == InverterManufacturer.huawei) {
+                                      _manual = true;
+                                    }
+                                  }),
+                          ),
+                          const SizedBox(height: 16),
+                          if (_manufacturer == InverterManufacturer.huawei) ...[
+                            DropdownButtonFormField<HuaweiConnectionMode>(
+                              isExpanded: true,
+                              initialValue: _huaweiMode,
+                              decoration: InputDecoration(
+                                labelText: context.tr('Verbindungsart'),
+                              ),
+                              items: const [
+                                DropdownMenuItem(
+                                  value: HuaweiConnectionMode.automatic,
+                                  child: AppText('Automatisch'),
+                                ),
+                                DropdownMenuItem(
+                                  value: HuaweiConnectionMode.emma,
+                                  child: AppText('Über Huawei EMMA'),
+                                ),
+                                DropdownMenuItem(
+                                  value: HuaweiConnectionMode.direct,
+                                  child: AppText('Direkt am Wechselrichter'),
+                                ),
+                              ],
+                              onChanged: busy
+                                  ? null
+                                  : (value) => setState(() {
+                                      _huaweiMode = value!;
+                                      if (value == HuaweiConnectionMode.emma) {
+                                        _port.text = '502';
+                                      }
+                                    }),
+                            ),
+                            const SizedBox(height: 12),
+                            AppText(
+                              _huaweiMode == HuaweiConnectionMode.emma
+                                  ? 'Geben Sie die lokale IP des EMMA ein. Die App liest die gesamte Anlage über Modbus TCP.'
+                                  : 'Huawei benötigt eine freigegebene lokale Modbus-TCP-Verbindung. Port meist 502, bei direkter Verbindung auch 6607. Geräteadresse passend zur Anlage wählen.',
+                            ),
+                            TextButton.icon(
+                              onPressed: busy
+                                  ? null
+                                  : () => Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) =>
+                                            const HuaweiSetupGuide(),
+                                      ),
+                                    ),
+                              icon: const Icon(Icons.help_outline),
+                              label: const AppText(
+                                'Huawei Schritt für Schritt',
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                          ],
                           if (_monitor.address == null)
                             TextButton(
                               onPressed: busy
@@ -299,15 +523,6 @@ class _MonitorPageState extends State<_MonitorPage> {
                                     ),
                               child: const AppText('Demo ansehen'),
                             ),
-                          for (final candidate in _monitor.candidates)
-                            OutlinedButton(
-                              onPressed: _monitor.busy
-                                  ? null
-                                  : () => _connectCandidate(candidate),
-                              child: AppText(
-                                'Verbinden: ${candidate.serial} · ${candidate.address}',
-                              ),
-                            ),
                           TextButton(
                             onPressed: _monitor.busy ? null : _toggleManual,
                             child: AppText(
@@ -316,46 +531,99 @@ class _MonitorPageState extends State<_MonitorPage> {
                                   : 'IP-Adresse eingeben',
                             ),
                           ),
-                          if (_manual) ...[
-                            const AppText(
-                              'Die IP-Adresse des Wechselrichters finden Sie in der Geräteliste Ihres Routers.',
-                            ),
+                          if (_manual)
                             Form(
                               key: _form,
-                              child: Semantics(
-                                label: context.tr(
-                                  'IP-Adresse des Wechselrichters',
-                                ),
-                                child: TextFormField(
-                                  controller: _address,
-                                  enabled: !_monitor.busy,
-                                  autocorrect: false,
-                                  keyboardType: TextInputType.url,
-                                  textInputAction: TextInputAction.done,
-                                  decoration: InputDecoration(
-                                    labelText: context.tr('IP-Adresse'),
-                                    hintText: context.tr('z. B. 192.168.1.25'),
-                                    border: OutlineInputBorder(),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  AppText(
+                                    _manufacturer ==
+                                                InverterManufacturer.huawei &&
+                                            _huaweiMode ==
+                                                HuaweiConnectionMode.emma
+                                        ? 'Die IP-Adresse des EMMA steht in der Geräteliste Ihres Routers.'
+                                        : 'Die IP-Adresse des Wechselrichters finden Sie in der Geräteliste Ihres Routers.',
                                   ),
-                                  validator: (value) =>
-                                      isLocalAddress(value?.trim() ?? '')
-                                      ? null
-                                      : context.tr(
-                                          'Bitte eine IP-Adresse im Heimnetz eingeben.',
+                                  Semantics(
+                                    label: context.tr(
+                                      'IP-Adresse des Wechselrichters',
+                                    ),
+                                    child: TextFormField(
+                                      controller: _address,
+                                      enabled: !_monitor.busy,
+                                      autocorrect: false,
+                                      keyboardType: TextInputType.url,
+                                      textInputAction: TextInputAction.done,
+                                      decoration: InputDecoration(
+                                        labelText: context.tr('IP-Adresse'),
+                                        hintText: context.tr(
+                                          'z. B. 192.168.1.25',
                                         ),
-                                  onFieldSubmitted: (_) => _connect(),
-                                ),
+                                        border: OutlineInputBorder(),
+                                      ),
+                                      validator: (value) =>
+                                          isLocalAddress(value?.trim() ?? '')
+                                          ? null
+                                          : context.tr(
+                                              'Bitte eine IP-Adresse im Heimnetz eingeben.',
+                                            ),
+                                      onFieldSubmitted: (_) => _connect(),
+                                    ),
+                                  ),
+                                  if (_manufacturer ==
+                                      InverterManufacturer.huawei) ...[
+                                    const SizedBox(height: 16),
+                                    TextFormField(
+                                      controller: _port,
+                                      enabled: !busy,
+                                      keyboardType: TextInputType.number,
+                                      decoration: InputDecoration(
+                                        labelText: context.tr('Port'),
+                                      ),
+                                      validator: (v) {
+                                        final n = int.tryParse(v ?? '');
+                                        return n != null && n > 0 && n <= 65535
+                                            ? null
+                                            : context.tr('Port: 1–65535');
+                                      },
+                                    ),
+                                    if (_huaweiMode !=
+                                        HuaweiConnectionMode.emma) ...[
+                                      const SizedBox(height: 16),
+                                      TextFormField(
+                                        controller: _unit,
+                                        enabled: !busy,
+                                        keyboardType: TextInputType.number,
+                                        decoration: InputDecoration(
+                                          labelText: context.tr(
+                                            'Modbus-Geräteadresse',
+                                          ),
+                                        ),
+                                        validator: (v) {
+                                          final n = int.tryParse(v ?? '');
+                                          return n != null && n >= 0 && n <= 247
+                                              ? null
+                                              : context.tr(
+                                                  'Geräteadresse: 0–247',
+                                                );
+                                        },
+                                      ),
+                                    ],
+                                  ],
+                                  const SizedBox(height: 20),
+                                  FilledButton(
+                                    style: FilledButton.styleFrom(
+                                      minimumSize: const Size(0, 56),
+                                    ),
+                                    onPressed: busy ? null : _connect,
+                                    child: const AppText(
+                                      'Verbinden und speichern',
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            const SizedBox(height: 20),
-                            FilledButton(
-                              style: FilledButton.styleFrom(
-                                minimumSize: const Size(0, 56),
-                              ),
-                              onPressed: busy ? null : _connect,
-                              child: const AppText('Verbinden und speichern'),
-                            ),
-                          ],
                           if (_monitor.address != null)
                             TextButton(
                               onPressed: busy
@@ -367,70 +635,85 @@ class _MonitorPageState extends State<_MonitorPage> {
                               child: const AppText('Zurück zur Anlage'),
                             ),
                         ] else ...[
-                          AppText(
-                            reading == null
-                                ? 'Noch kein Messwert'
-                                : current
-                                ? 'Aktuelle Leistung'
-                                : 'Letzte bekannte Leistung',
-                            style: text.titleLarge,
+                          DashboardHeader(
+                            sample: reading,
+                            live: current,
+                            label:
+                                _monitor.connection.huaweiMode ==
+                                        HuaweiConnectionMode.emma ||
+                                    (reading?.energy.details.containsKey(
+                                          'siteInverterWatts',
+                                        ) ??
+                                        false)
+                                ? 'Gesamte Anlage über Huawei EMMA'
+                                : _monitor.connection.label,
+                            error: error,
+                            countdown: _secondsUntilRefresh,
                           ),
+                          const SizedBox(height: 16),
+                          AppText('Energiefluss', style: text.titleLarge),
                           const SizedBox(height: 12),
                           EnergyFlowDiagram(
                             reading: reading?.energy,
                             live: current,
+                            siteStyle: true,
+                            wallbox: WallboxOverview(
+                              monitor: _wallbox,
+                              sample: reading,
+                              live: current,
+                              onTap: _showWallboxDetails,
+                            ),
                             onSeries: widget.archive == null
                                 ? null
                                 : _openHistory,
                           ),
-                          if (reading != null) ...[
-                            const SizedBox(height: 16),
-                            AppText(
-                              'Leistung am Wechselrichter',
-                              style: text.labelLarge,
+                          const SizedBox(height: 12),
+                          DashboardSummary(
+                            reading: reading?.energy,
+                            showSiteTotals: _monitor.connection.isHuawei,
+                            onSeries: widget.archive == null
+                                ? null
+                                : _openHistory,
+                          ),
+                          if (_wallbox.connection != null ||
+                              reading?.energy.details['wallboxPresent'] ==
+                                  1) ...[
+                            const SizedBox(height: 20),
+                            WallboxCard(
+                              key: _wallboxDetails,
+                              monitor: _wallbox,
+                              onConfigure: _openWallbox,
+                              siteSample: reading,
+                              siteLive: current,
+                              refreshSite: busy ? null : _refresh,
                             ),
-                            AppText(
-                              '${context.number(reading.energy.inverterAcWatts)} W',
-                              style: text.titleLarge,
-                            ),
-                            AppText(
-                              'Zuletzt gelesen am ${localizations.formatShortDate(reading.time.toLocal())} '
-                              'um ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(reading.time.toLocal()), alwaysUse24HourFormat: true)} Uhr',
-                              style: text.bodyLarge,
-                            ),
-                            AppText(
-                              'Gerätekennung: ${reading.energy.serial}',
-                              style: text.bodySmall,
-                            ),
-                            LiveDetails(reading: reading.energy),
                           ],
                           const SizedBox(height: 24),
                         ],
-                        if (_monitor.searching) ...[
-                          const LinearProgressIndicator(),
-                          TextButton(
-                            onPressed: _monitor.cancelSearch,
-                            child: const AppText('Suche abbrechen'),
+                        const SizedBox(height: 20),
+                        if (setup)
+                          WallboxCard(
+                            monitor: _wallbox,
+                            onConfigure: _openWallbox,
                           ),
-                        ],
+                        const SizedBox(height: 20),
+                        if (_monitor.searching) const LinearProgressIndicator(),
                         if (_monitor.searchMessage case final message?)
                           AppText(message, style: text.bodyLarge),
                         if (_monitor.archiveError case final message?)
                           AppText(message, style: text.bodyLarge),
-                        Semantics(
-                          liveRegion: true,
-                          child: AppText(
-                            _monitor.searching
-                                ? 'Wechselrichter wird im Heimnetz gesucht …'
-                                : busy
-                                ? 'Verbindung wird geprüft …'
-                                : error ??
-                                      (setup
-                                          ? ''
-                                          : 'Mit Ihrer Anlage verbunden'),
-                            style: text.bodyLarge,
+                        if (setup || _monitor.searching)
+                          Semantics(
+                            liveRegion: true,
+                            child: AppText(
+                              _monitor.searching
+                                  ? 'Wechselrichter wird im Heimnetz gesucht …'
+                                  : busy
+                                  ? 'Verbindung wird geprüft …'
+                                  : error ?? '',
+                              style: text.bodyLarge,
+                            ),
                           ),
-                        ),
                         if (!setup) ...[
                           const SizedBox(height: 16),
                           FilledButton(
@@ -444,7 +727,7 @@ class _MonitorPageState extends State<_MonitorPage> {
                                   : 'Verbindung erneut versuchen',
                             ),
                           ),
-                          if (error != null)
+                          if (error != null && _monitor.canSearch)
                             OutlinedButton(
                               onPressed: busy
                                   ? null

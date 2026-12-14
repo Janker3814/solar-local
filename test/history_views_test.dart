@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rct_monitor/demo_page.dart';
 import 'package:rct_monitor/demo_samples.dart';
+import 'package:rct_monitor/energy_archive.dart';
 import 'package:rct_monitor/energy_flow_diagram.dart';
 import 'package:rct_monitor/energy_reading.dart';
 import 'package:rct_monitor/energy_series.dart';
@@ -9,6 +10,46 @@ import 'package:rct_monitor/history_page.dart';
 import 'package:rct_monitor/live_details.dart';
 
 void main() {
+  testWidgets(
+    'the stored daily chart shows the full day and inverter details',
+    (tester) async {
+      // Data stored in the afternoon must not stretch to look like a whole day.
+      // Its inverter measurement is still available in the history details.
+      final now = DateTime.now();
+      final sample = (
+        time: DateTime(now.year, now.month, now.day, 15),
+        energy: const EnergyReading(
+          serial: 'TEST',
+          inverterAcWatts: 687,
+          solarWatts: 750,
+          details: {'inverterTemperature': 28.5},
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('de'),
+          supportedLocales: const [Locale('de')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: HistoryPage(archive: _ExampleArchive(sample), serial: 'TEST'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final details = find.text('Weitere Messwerte');
+      await tester.scrollUntilVisible(
+        details,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('00:00'), findsOneWidget);
+      expect(find.text('24:00'), findsOneWidget);
+      await tester.tap(details);
+      await tester.pumpAndSettle();
+      expect(find.text('Leistung am Wechselrichter'), findsOneWidget);
+      expect(find.text('687 W'), findsOneWidget);
+      expect(find.text('28,5 °C'), findsOneWidget);
+    },
+  );
+
   for (final (series, values, positiveLabel) in [
     (EnergySeries.grid, [1500.0, -500.0], '500 W Einspeisung'),
     (EnergySeries.battery, [-1500.0, 500.0], '500 W Entladen'),
@@ -372,4 +413,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('23.8 °C'), findsOneWidget);
   });
+}
+
+class _ExampleArchive extends EnergyArchive {
+  _ExampleArchive(this.sample);
+
+  final EnergySample sample;
+
+  @override
+  Future<List<String>> devices() async => [sample.energy.serial];
+
+  @override
+  Future<EnergySample?> latest(String serial) async => sample;
+
+  @override
+  Future<List<EnergySample>> between(
+    String serial, {
+    DateTime? from,
+    DateTime? until,
+  }) async => [sample];
 }

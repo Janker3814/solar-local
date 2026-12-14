@@ -2,7 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as path;
+import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart'
+    show databaseFactoryFfi, sqfliteFfiInit;
 
 import 'energy_reading.dart';
 
@@ -26,8 +29,17 @@ class EnergyArchive {
     }
   }
 
-  static Future<Database> _openDefault() async =>
-      openAt(path.join(await getDatabasesPath(), 'rct-monitor.sqlite'));
+  static Future<Database> _openDefault() async {
+    if (Platform.isWindows || Platform.isLinux) {
+      sqfliteFfiInit();
+      final directory = await getApplicationSupportDirectory();
+      return openAt(
+        path.join(directory.path, 'rct-monitor.sqlite'),
+        factory: databaseFactoryFfi,
+      );
+    }
+    return openAt(path.join(await getDatabasesPath(), 'rct-monitor.sqlite'));
+  }
 
   static Future<Database> openAt(String location, {DatabaseFactory? factory}) =>
       (factory ?? databaseFactory).openDatabase(

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -7,25 +8,42 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'energy_reading.dart';
 import 'energy_archive.dart';
 import 'inverter_discovery.dart';
+import 'inverter_connection.dart';
+import 'huawei_client.dart';
 
 typedef InverterReader = Future<EnergyReading> Function(String address);
 
 class Monitor extends ChangeNotifier {
-  Monitor(this._read, {this._discover = discoverInverters, this.archive});
+  Monitor(
+    this._read, {
+    InverterDiscovery? discover,
+    EnergyInverterDiscovery? discoverEnergy,
+    this._huaweiRead = readHuaweiEnergyFlow,
+    this.archive,
+  }) : _discover = discover ?? discoverInverters,
+       _discoverEnergy =
+           discoverEnergy ??
+           (discover == null ? discoverEnergyInverters : null);
 
   static const _preference = 'inverter';
+  static const _profilesPreference = 'inverterProfilesV2';
+  final HuaweiReader _huaweiRead;
+  final Map<String, InverterConnection> _connections = {};
   final InverterReader _read;
   final InverterDiscovery _discover;
+  final EnergyInverterDiscovery? _discoverEnergy;
   final EnergyArchive? archive;
   InverterCandidate? _device;
   final Map<String, InverterCandidate> _profiles = {};
-  StreamSubscription<InverterCandidate>? _search;
+  StreamSubscription<DiscoveredInverter>? _search;
+  final _discovered = <InverterCandidate, DiscoveredInverter>{};
   Completer<void>? _connectionFinished;
   bool _cancelled = false;
   bool searching = false;
   String? searchMessage;
   List<InverterCandidate> candidates = [];
   EnergySample? reading;
+  bool _readInSession = false;
   String? archiveError;
   String? error;
   bool busy = true;
@@ -34,6 +52,20 @@ class Monitor extends ChangeNotifier {
   String? get address => _device?.address;
   String? get serial => _device?.serial;
   List<InverterCandidate> get profiles => List.unmodifiable(_profiles.values);
+
+  InverterConnection connectionFor(String? serial) =>
+      _connections[serial] ?? const InverterConnection();
+  InverterConnection get connection => connectionFor(serial);
+  bool get canSearch => !connection.isHuawei;
+  bool get live => _readInSession && error == null;
+  String discoveredModel(InverterCandidate device) =>
+      _discovered[device]?.model ?? 'RCT Power';
+
+  Map<String, Object> exportProfile(InverterCandidate profile) => {
+    'address': profile.address,
+    'serial': profile.serial,
+    ...connectionFor(profile.serial).toJson(),
+  };
 
   Future<void> restore() async {
     await restoreSetup();
@@ -44,7 +76,39 @@ class Monitor extends ChangeNotifier {
     try {
       final settings = await SharedPreferences.getInstance();
       if (_disposed) return;
-      final saved = settings.getStringList(_preference);
+      final stored = settings.getString(_profilesPreference);
+      if (stored != null) {
+        final data = jsonDecode(stored);
+        if (data is! Map ||
+            data['profiles'] is! List ||
+            (data['active'] != null && data['active'] is! String)) {
+          throw const FormatException('Invalid saved profiles');
+        }
+        final restored = <String, InverterCandidate>{};
+        final connections = <String, InverterConnection>{};
+        for (final item in data['profiles'] as List) {
+          if (item is! Map) {
+            throw const FormatException('Invalid saved profile');
+          }
+          final candidate = _profile(item['address'], item['serial']);
+          if (candidate == null) {
+            throw const FormatException('Invalid saved profile');
+          }
+          restored[candidate.serial] = candidate;
+          connections[candidate.serial] = InverterConnection.fromJson(item);
+        }
+        if (data['active'] != null && !restored.containsKey(data['active'])) {
+          throw const FormatException('Missing active profile');
+        }
+        _profiles
+          ..clear()
+          ..addAll(restored);
+        _connections
+          ..clear()
+          ..addAll(connections);
+        _device = _profiles[data['active']];
+      }
+      final saved = stored == null ? settings.getStringList(_preference) : null;
       if (saved != null) {
         for (var index = 0; index + 1 < saved.length; index += 2) {
           final candidate = _profile(saved[index], saved[index + 1]);
@@ -70,8 +134,16 @@ class Monitor extends ChangeNotifier {
     _notify();
   }
 
-  Future<bool> connect(String address, {String? expectedSerial}) =>
-      _update(address, save: true, expectedSerial: expectedSerial);
+  Future<bool> connect(
+    String address, {
+    String? expectedSerial,
+    InverterConnection? connection,
+  }) => _update(
+    address,
+    save: true,
+    expectedSerial: expectedSerial,
+    config: connection ?? connectionFor(expectedSerial),
+  );
 
   static InverterCandidate? _profile(Object? address, Object? serial) =>
       address is String &&
@@ -84,20 +156,31 @@ class Monitor extends ChangeNotifier {
   Future<bool> _saveProfiles(
     InverterCandidate? active,
     Map<String, InverterCandidate> profiles,
+    Map<String, InverterConnection> connections,
   ) async {
     final settings = await SharedPreferences.getInstance();
     if (_disposed) return false;
-    if (!await settings.setStringList(_preference, [
-      active?.address ?? '',
-      active?.serial ?? '',
-      for (final profile in profiles.values)
-        if (profile.serial != active?.serial) ...[
-          profile.address,
-          profile.serial,
+    if (!await settings.setString(
+      _profilesPreference,
+      jsonEncode({
+        'active': active?.serial,
+        'profiles': [
+          for (final profile in profiles.values)
+            {
+              'address': profile.address,
+              'serial': profile.serial,
+              ...(connections[profile.serial] ?? const InverterConnection())
+                  .toJson(),
+            },
         ],
-    ])) {
+      }),
+    )) {
       return false;
     }
+    if (_disposed) return false;
+    _connections
+      ..clear()
+      ..addAll(connections);
     _device = active;
     _profiles
       ..clear()
@@ -114,16 +197,19 @@ class Monitor extends ChangeNotifier {
       throw Exception('The monitor is busy');
     }
     final restored = {..._profiles};
+    final connections = {..._connections};
     for (final item in data) {
       if (item is! Map) continue;
       if (_profile(item['address'], item['serial']) case final candidate?) {
+        final config = InverterConnection.fromJson(item);
         restored.putIfAbsent(candidate.serial, () => candidate);
+        connections.putIfAbsent(candidate.serial, () => config);
       }
     }
     busy = true;
     _notify();
     try {
-      if (!await _saveProfiles(_device, restored)) {
+      if (!await _saveProfiles(_device, restored, connections)) {
         throw Exception('Device profiles could not be saved');
       }
     } finally {
@@ -134,23 +220,38 @@ class Monitor extends ChangeNotifier {
 
   Future<void> refresh() async {
     final device = _device;
-    if (device != null) await _update(device.address);
+    if (device != null) await _update(device.address, config: connection);
   }
 
   void search({bool recover = false}) {
     if (busy || searching || _disposed) return;
+    if (recover && !canSearch) return;
     final serial = recover ? _device?.serial : null;
     searching = true;
     _cancelled = false;
     candidates = [];
+    _discovered.clear();
     searchMessage = null;
     _notify();
-    _search = _discover(() => _cancelled || _disposed).listen(
-      (candidate) {
+    bool cancelled() => _cancelled || _disposed;
+    final scan = !recover ? _discoverEnergy : null;
+    final stream =
+        scan?.call(cancelled) ??
+        _discover(cancelled).map(
+          (device) => (
+            device: device,
+            connection: const InverterConnection(),
+            model: 'RCT Power',
+          ),
+        );
+    _search = stream.listen(
+      (result) {
         if (_cancelled || _disposed) return;
+        final candidate = result.device;
         if (recover) {
           if (candidate.serial == serial) unawaited(_recover(candidate));
-        } else {
+        } else if (!_discovered.containsKey(candidate)) {
+          _discovered[candidate] = result;
           candidates = [...candidates, candidate];
           _notify();
         }
@@ -186,7 +287,11 @@ class Monitor extends ChangeNotifier {
 
   Future<bool> connectCandidate(InverterCandidate candidate) async {
     await cancelSearch();
-    return connect(candidate.address, expectedSerial: candidate.serial);
+    return connect(
+      candidate.address,
+      expectedSerial: candidate.serial,
+      connection: _discovered[candidate]?.connection,
+    );
   }
 
   Future<void> _recover(InverterCandidate candidate) async {
@@ -197,8 +302,13 @@ class Monitor extends ChangeNotifier {
     String address, {
     bool save = false,
     String? expectedSerial,
+    InverterConnection config = const InverterConnection(),
   }) async {
-    if (busy || searching || _disposed || !isLocalAddress(address)) {
+    if (busy ||
+        searching ||
+        _disposed ||
+        !isLocalAddress(address) ||
+        !config.isValid) {
       return false;
     }
     final finished = Completer<void>();
@@ -207,7 +317,14 @@ class Monitor extends ChangeNotifier {
     _notify();
 
     try {
-      final result = await _read(address);
+      final result = config.isHuawei
+          ? await _huaweiRead(
+              address,
+              port: config.port,
+              unitId: config.unitId,
+              mode: config.huaweiMode,
+            )
+          : await _read(address);
       if (_disposed) return false;
       final requiredSerial = save ? expectedSerial : _device?.serial;
       if (requiredSerial != null && result.serial != requiredSerial) {
@@ -218,16 +335,18 @@ class Monitor extends ChangeNotifier {
       }
       if (save) {
         final device = (address: address, serial: result.serial);
-        if (!await _saveProfiles(device, {
-          ..._profiles,
-          device.serial: device,
-        })) {
+        if (!await _saveProfiles(
+          device,
+          {..._profiles, device.serial: device},
+          {..._connections, device.serial: config},
+        )) {
           error = 'Die Einrichtung konnte nicht gespeichert werden.';
           return false;
         }
       }
       final sample = (energy: result, time: DateTime.now());
       reading = sample;
+      _readInSession = true;
       error = null;
       try {
         await archive?.record(sample);
@@ -237,10 +356,14 @@ class Monitor extends ChangeNotifier {
             'Der Messwert konnte nicht im Archiv gespeichert werden.';
       }
       return true;
-    } on SocketException {
-      error =
-          'Keine Verbindung zur Anlage. Prüfen Sie das Heim-WLAN '
-          'und die Adresse des Wechselrichters.';
+    } on SocketException catch (exception) {
+      // Android uses the Linux error number for a refused TCP connection.
+      error = config.isHuawei && exception.osError?.errorCode == 111
+          ? 'Der Modbus-TCP-Port lehnt die Verbindung ab. '
+                'Prüfen Sie in FusionSolar, ob Modbus TCP am Wechselrichter, '
+                'Smart Dongle oder EMMA aktiviert ist.'
+          : 'Keine Verbindung zur Anlage. Prüfen Sie das Heim-WLAN '
+                'und die Adresse des Wechselrichters.';
     } on TimeoutException {
       error =
           'Der Wechselrichter antwortet nicht. Prüfen Sie, ob er '
@@ -248,7 +371,7 @@ class Monitor extends ChangeNotifier {
     } on FormatException {
       error =
           'Die Anlage sendet keine lesbaren Messwerte. '
-          'Bitte prüfen Sie, ob die Adresse zum RCT-Wechselrichter gehört.';
+          'Bitte prüfen Sie Hersteller, Geräteadresse und Verbindungseinstellungen.';
     } on Exception {
       error = 'Die Daten konnten nicht abgerufen werden.';
     } finally {
@@ -271,3 +394,11 @@ class Monitor extends ChangeNotifier {
     super.dispose();
   }
 }
+
+typedef HuaweiReader =
+    Future<EnergyReading> Function(
+      String address, {
+      int port,
+      int unitId,
+      HuaweiConnectionMode mode,
+    });
