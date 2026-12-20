@@ -207,6 +207,11 @@ void main() {
       neighbors.remove((address: '192.168.10.5', mac: mac));
       calls.clear();
       reportedSerial = 'WRONG-GATEWAY';
+      await monitor.refresh(background: true);
+      expect(calls, [oldAddress]);
+      expect(monitor.address, oldAddress);
+
+      calls.clear();
       await monitor.refresh();
       expect(calls, [oldAddress, newAddress]);
       expect(monitor.address, oldAddress);

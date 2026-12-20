@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rct_monitor/background_sampling.dart';
 import 'package:rct_monitor/energy_archive.dart';
 import 'package:rct_monitor/energy_reading.dart';
 import 'package:rct_monitor/monitor.dart';
@@ -22,6 +24,19 @@ void main() {
     archive = EnergyArchive(open: () async => database);
   });
   tearDown(() => database.close());
+
+  test('background sampling uses Wi-Fi and skips mobile data and VPN', () {
+    // Leaving home must skip the scheduled read before it opens a socket.
+    expect(canSampleOnNetwork([ConnectivityResult.wifi]), isTrue);
+    for (final network in [
+      [ConnectivityResult.none],
+      [ConnectivityResult.mobile],
+      [ConnectivityResult.ethernet],
+      [ConnectivityResult.wifi, ConnectivityResult.vpn],
+    ]) {
+      expect(canSampleOnNetwork(network), isFalse);
+    }
+  });
 
   EnergySample sample(int minute, {String serial = 'TEST-1', double? solar}) =>
       (
@@ -48,6 +63,34 @@ void main() {
     expect(samples.single.energy.solarWatts, 0);
     expect((await archive.latest('TEST-1'))!.energy.solarWatts, isNull);
   });
+
+  test(
+    'background reads use the saved profile and preserve archive coverage',
+    () async {
+      // An OS job must not duplicate a recent foreground read. A new measurement
+      // is marked so the chart can use the appropriate sampling spacing.
+      SharedPreferences.setMockInitialValues({
+        'inverter': ['192.168.10.3', 'TEST-1'],
+      });
+      final calls = <String>[];
+      final monitor = Monitor((address) async {
+        calls.add(address);
+        return const EnergyReading(serial: 'TEST-1', inverterAcWatts: 50);
+      }, archive: archive);
+      addTearDown(monitor.dispose);
+      await monitor.restoreSetup();
+      expect(sharesLocalSubnet(monitor.address!, ['192.168.11.3']), isFalse);
+      expect(sharesLocalSubnet(monitor.address!, ['192.168.10.24']), isTrue);
+      await monitor.refresh(background: true);
+      expect(calls, ['192.168.10.3']);
+      expect(
+        (await archive.latest('TEST-1'))!.energy.details['backgroundSample'],
+        1,
+      );
+      await monitor.refresh(background: true);
+      expect(calls, ['192.168.10.3']);
+    },
+  );
 
   test('upgrades a version 1 database and retains existing samples', () async {
     final directory = await Directory.systemTemp.createTemp(

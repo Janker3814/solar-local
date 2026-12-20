@@ -14,6 +14,8 @@ Unter Windows und Linux merkt sich die App nach einer erfolgreichen Verbindung d
 
 Unter **Verlauf** stehen lokal aufgezeichnete Werte auch offline bereit. Pro Gerät und Fünf-Minuten-Intervall bleibt der letzte erfolgreiche Abruf erhalten. Die Zeitreihe lässt sich als CSV exportieren. Die Einstellungen bieten eine wiederherstellbare Sicherung der Messwerte und Anzeigeoptionen. Der [Abruf früherer Werte aus dem Geräte-Logger](docs/historical-data.md) steht noch aus. **Demo ansehen** öffnet Beispieldaten ohne Verbindung zur Anlage.
 
+Android zeichnet die ausgewählte Anlage im Hintergrund ungefähr alle 15 Minuten auf, sofern das Handy per WLAN im selben privaten IPv4-Netz ist. Ohne passendes WLAN überspringt die App den Abruf bis zum nächsten geplanten Lauf. Android kann die Ausführung wegen seiner Energiesparregeln verzögern. Unter **Anzeige und Aktualisierung** lässt sich die Hintergrundmessung abschalten. Der Tagesverlauf zeigt die gesamte Tagesachse und lässt Lücken zwischen ausgefallenen Abrufen sichtbar.
+
 Die Batteriekachel öffnet den Akkuverlauf mit Ladezustand und Kapazität. **Mehr Werte** bietet dort unter anderem Lade- und Entladeleistung, Spannung und Temperatur. Im allgemeinen Verlauf können Tageszähler und geschätzte Quoten ausgewählt werden. Die **Verbindungsdiagnose** in den Einstellungen zeigt den letzten erfolgreichen Abruf und erlaubt eine erneute Prüfung.
 
 ```powershell

@@ -1,13 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'background_sampling.dart';
+
 class AppSettings extends ChangeNotifier {
   static const intervals = [15, 30, 60, 120];
   int _interval = 30;
+  bool _backgroundSampling = true;
   ThemeMode _theme = ThemeMode.system;
   Locale _locale = const Locale('de');
 
   int get interval => _interval;
+  bool get backgroundSampling => _backgroundSampling;
   ThemeMode get theme => _theme;
   Locale get locale => _locale;
 
@@ -19,11 +23,20 @@ class AppSettings extends ChangeNotifier {
 
   Future<void> restore() async {
     final prefs = await SharedPreferences.getInstance();
+    _backgroundSampling = prefs.getBool(backgroundSamplingPreference) ?? true;
     _apply({
       'interval': prefs.getInt('interval'),
       'theme': prefs.getString('appearance'),
       'language': prefs.getString('language'),
     });
+  }
+
+  Future<void> setBackgroundSampling(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setBool(backgroundSamplingPreference, enabled)) return;
+    _backgroundSampling = enabled;
+    notifyListeners();
+    await scheduleBackgroundSampling(enabled);
   }
 
   void _apply(Map<String, Object?> values) {

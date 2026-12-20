@@ -859,7 +859,7 @@ class _HistoryChart extends CustomPainter {
       };
     }
 
-    ({Offset point, double value, int bucket})? previous;
+    ({Offset point, double value, int bucket, bool background})? previous;
     for (final sample in data.samples) {
       final value = data.measure(sample);
       if (value == null) {
@@ -871,8 +871,14 @@ class _HistoryChart extends CustomPainter {
       final bucket =
           timestamp - timestamp % EnergyArchive.resolution.inMilliseconds;
       final prior = previous;
+      final background = sample.energy.details['backgroundSample'] == 1;
+      final gap = prior == null ? 0 : bucket - prior.bucket;
       if (prior == null ||
-          bucket - prior.bucket != EnergyArchive.resolution.inMilliseconds) {
+          gap >
+              (background || prior.background
+                      ? const Duration(minutes: 20)
+                      : EnergyArchive.resolution)
+                  .inMilliseconds) {
         canvas.drawCircle(point, 2, paintFor(value));
       } else if (data.isDirectional && prior.value * value < 0) {
         final split = Offset.lerp(
@@ -889,7 +895,12 @@ class _HistoryChart extends CustomPainter {
           paintFor(value == 0 ? prior.value : value),
         );
       }
-      previous = (point: point, value: value, bucket: bucket);
+      previous = (
+        point: point,
+        value: value,
+        bucket: bucket,
+        background: background,
+      );
     }
   }
 

@@ -74,6 +74,9 @@ const _english = {
   'Prüfe, ob du mit deinem WLAN zu Hause verbunden bist.':
       'Check that you are connected to your home Wi-Fi.',
   'Gerätekennung': 'Device ID',
+  'Im Hintergrund messen': 'Record in the background',
+  'Im Heimnetz ungefähr alle 15 Minuten':
+      'About every 15 minutes on the home network',
   'Eingang': 'Input',
   'Ausgang': 'Output',
   'Über Huawei EMMA verbunden': 'Connected via Huawei EMMA',

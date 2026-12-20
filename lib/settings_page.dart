@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'ui_text.dart';
@@ -290,6 +292,18 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                 ]),
                 _section(context, 'Anzeige und Aktualisierung', [
+                  if (Platform.isAndroid) ...[
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const AppText('Im Hintergrund messen'),
+                      subtitle: const AppText(
+                        'Im Heimnetz ungefähr alle 15 Minuten',
+                      ),
+                      value: widget.settings.backgroundSampling,
+                      onChanged: widget.settings.setBackgroundSampling,
+                    ),
+                    const SizedBox(height: 14),
+                  ],
                   DropdownButtonFormField<int>(
                     decoration: InputDecoration(
                       labelText: context.tr('Aktualisierungsintervall'),
